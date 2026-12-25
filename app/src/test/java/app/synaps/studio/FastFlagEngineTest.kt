@@ -3,6 +3,7 @@ package app.synaps.studio
 import app.synaps.studio.data.FastFlagEngine
 import app.synaps.studio.data.FastFlagEntry
 import app.synaps.studio.data.PresetsCatalog
+import app.synaps.studio.data.UpdateManager
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -43,5 +44,13 @@ class FastFlagEngineTest {
             val parsed = JSONObject(json)
             assertTrue(parsed.length() > 0)
         }
+    }
+
+    @Test
+    fun semverUpdateComparisonWorks() {
+        assertTrue(UpdateManager.isNewerVersion("1.5.7", "1.5.6"))
+        assertTrue(UpdateManager.isNewerVersion("v2.0.0", "1.9.9"))
+        assertFalse(UpdateManager.isNewerVersion("1.5.6", "1.5.6"))
+        assertFalse(UpdateManager.isNewerVersion("1.5.5", "1.5.6"))
     }
 }

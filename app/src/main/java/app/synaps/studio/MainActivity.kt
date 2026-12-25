@@ -42,6 +42,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var repo: SynapsRepository
     private val shizukuStatusState = mutableStateOf(ShizukuStatus())
     private val snackbarMessage = mutableStateOf("")
+    private val availableUpdateState = mutableStateOf<AndroidUpdateManifest?>(null)
+    private val updateProgressState = mutableStateOf<Int?>(null)
+    private val updateStatusMsgState = mutableStateOf("")
 
     private val permListener = Shizuku.OnRequestPermissionResultListener { _, _ -> refreshShizuku() }
     private val binderListener = Shizuku.OnBinderReceivedListener { refreshShizuku() }
@@ -70,6 +73,7 @@ class MainActivity : ComponentActivity() {
         Shizuku.addBinderReceivedListenerSticky(binderListener)
         Shizuku.addBinderDeadListener(binderDeadListener)
         refreshShizuku()
+        triggerUpdateCheck(silent = true)
 
         setContent {
             var themeIdx by remember { mutableIntStateOf(repo.themeIndex.coerceIn(0, SynapsThemes.palettes.lastIndex)) }
@@ -84,6 +88,9 @@ class MainActivity : ComponentActivity() {
             var license by remember { mutableStateOf(repo.getLicenseState()) }
             val shizuku by shizukuStatusState
             val bannerMsg by snackbarMessage
+            val availableUpdate by availableUpdateState
+            val updateProgress by updateProgressState
+            val updateStatusMsg by updateStatusMsgState
 
             val navItems = listOf(
                 "Home" to Icons.Rounded.Home,
@@ -168,6 +175,9 @@ class MainActivity : ComponentActivity() {
                                 unlockFpsProp = unlockFpsProp,
                                 blockTelemetry = blockTelemetry,
                                 consoleOutput = consoleLog,
+                                availableUpdate = availableUpdate,
+                                updateProgress = updateProgress,
+                                onDownloadAndInstallUpdate = { downloadAndInstallAvailableUpdate() },
                                 onRefreshStatus = { refreshShizuku() },
                                 onApplyShizuku = { restart ->
                                     consoleLog = "Applying flags via Shizuku..."
@@ -273,6 +283,11 @@ class MainActivity : ComponentActivity() {
                                 toggles = toggles,
                                 macros = macros,
                                 license = license,
+                                availableUpdate = availableUpdate,
+                                updateProgress = updateProgress,
+                                updateStatusMsg = updateStatusMsg,
+                                onCheckUpdates = { triggerUpdateCheck(silent = false) },
+                                onDownloadAndInstallUpdate = { downloadAndInstallAvailableUpdate() },
                                 onSelectTheme = { idx ->
                                     themeIdx = idx
                                     repo.themeIndex = idx
@@ -320,6 +335,58 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshShizuku() {
         shizukuStatusState.value = ShizukuInjector.queryStatus(this)
+    }
+
+    private fun triggerUpdateCheck(silent: Boolean) {
+        if (!silent) updateStatusMsgState.value = "Checking for updates..."
+        thread {
+            UpdateManager.checkForUpdate(BuildConfig.VERSION_NAME)
+                .onSuccess { manifest ->
+                    runOnUiThread {
+                        availableUpdateState.value = manifest
+                        updateStatusMsgState.value = if (manifest != null) {
+                            "Update v${manifest.version} available (${manifest.source})"
+                        } else if (!silent) {
+                            "Up to date (v${BuildConfig.VERSION_NAME})"
+                        } else {
+                            ""
+                        }
+                    }
+                }
+                .onFailure { err ->
+                    if (!silent) {
+                        runOnUiThread {
+                            updateStatusMsgState.value = "Check failed: ${err.message}"
+                        }
+                    }
+                }
+        }
+    }
+
+    private fun downloadAndInstallAvailableUpdate() {
+        val manifest = availableUpdateState.value ?: return
+        updateProgressState.value = 0
+        updateStatusMsgState.value = "Downloading v${manifest.version}..."
+        thread {
+            UpdateManager.downloadApkAndVerify(this, manifest) { pct ->
+                runOnUiThread { updateProgressState.value = pct }
+            }.onSuccess { apkFile ->
+                runOnUiThread {
+                    updateProgressState.value = null
+                    val launched = UpdateManager.installApk(this, apkFile)
+                    updateStatusMsgState.value = if (launched) {
+                        "Installer launched for v${manifest.version}"
+                    } else {
+                        "Grant 'Install unknown apps' permission, then tap Install again"
+                    }
+                }
+            }.onFailure { err ->
+                runOnUiThread {
+                    updateProgressState.value = null
+                    updateStatusMsgState.value = "Update failed: ${err.message}"
+                }
+            }
+        }
     }
 
     private fun startVpnServiceNow() {

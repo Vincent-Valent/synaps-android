@@ -169,6 +169,9 @@ fun HomeTab(
     unlockFpsProp: Boolean,
     blockTelemetry: Boolean,
     consoleOutput: String,
+    availableUpdate: AndroidUpdateManifest?,
+    updateProgress: Int?,
+    onDownloadAndInstallUpdate: () -> Unit,
     onRefreshStatus: () -> Unit,
     onApplyShizuku: (restartRoblox: Boolean) -> Unit,
     onInspectShizuku: () -> Unit,
@@ -193,6 +196,36 @@ fun HomeTab(
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (availableUpdate != null) {
+            GlassCard(palette, elevated = true) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        StatusPillBadge("UPDATE AVAILABLE · v${availableUpdate.version}", palette.ok, Icons.Rounded.RocketLaunch)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            availableUpdate.notes.firstOrNull() ?: "New SYNAPS Android update ready.",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = onDownloadAndInstallUpdate,
+                        enabled = updateProgress == null,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.ok, contentColor = Color(0xFF07080B))
+                    ) {
+                        Text(if (updateProgress != null) "$updateProgress%" else "Update", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
+                if (updateProgress != null) {
+                    Spacer(Modifier.height(8.dp))
+                    LinearProgressIndicator(progress = { updateProgress / 100f }, modifier = Modifier.fillMaxWidth(), color = palette.ok)
+                }
+            }
+        }
         // Hero Engine Control Card
         GlassCard(palette, elevated = true) {
             Row(
@@ -945,6 +978,11 @@ fun ToolsAndSettingsTab(
     toggles: List<ToggleFflagRule>,
     macros: List<MacroPoint>,
     license: LicenseState,
+    availableUpdate: AndroidUpdateManifest?,
+    updateProgress: Int?,
+    updateStatusMsg: String,
+    onCheckUpdates: () -> Unit,
+    onDownloadAndInstallUpdate: () -> Unit,
     onSelectTheme: (Int) -> Unit,
     onToggleRuleFlip: (ToggleFflagRule) -> Unit,
     onUpdateLicense: (LicenseState) -> Unit,
@@ -1085,6 +1123,46 @@ fun ToolsAndSettingsTab(
                         Text(pal.name, color = if (selected) pal.accent else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                 }
+            }
+        }
+
+        GlassCard(palette) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.RocketLaunch, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                    Text("AUTO-UPDATES · v${BuildConfig.VERSION_NAME}", color = palette.muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                }
+                StatusPillBadge(
+                    if (availableUpdate != null) "v${availableUpdate.version} READY" else "CURRENT",
+                    if (availableUpdate != null) palette.ok else palette.muted
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = onCheckUpdates,
+                    enabled = updateProgress == null,
+                    modifier = Modifier.weight(1f),
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, palette.cardBorder)
+                ) { Text("Check Updates", color = Color.White, fontSize = 12.sp) }
+                if (availableUpdate != null) {
+                    Button(
+                        onClick = onDownloadAndInstallUpdate,
+                        enabled = updateProgress == null,
+                        modifier = Modifier.weight(1f),
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.ok, contentColor = Color(0xFF07080B))
+                    ) { Text(if (updateProgress != null) "Downloading $updateProgress%" else "Install v${availableUpdate.version}", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                }
+            }
+            if (updateProgress != null) {
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(progress = { updateProgress / 100f }, modifier = Modifier.fillMaxWidth(), color = palette.ok)
+            }
+            if (updateStatusMsg.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(updateStatusMsg, color = palette.muted, fontSize = 11.sp)
             }
         }
 
