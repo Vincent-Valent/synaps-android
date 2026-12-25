@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">SYNAPS</string>
+    <string name="accessibility_label">SYNAPS Macro &amp; Quick-Toggle Service</string>
+    <string name="accessibility_description">Optional service used only when running user-configured touch macros over Roblox.</string>
+</resources>
