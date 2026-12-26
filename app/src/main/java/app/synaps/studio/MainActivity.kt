@@ -45,6 +45,9 @@ class MainActivity : ComponentActivity() {
     private val availableUpdateState = mutableStateOf<AndroidUpdateManifest?>(null)
     private val updateProgressState = mutableStateOf<Int?>(null)
     private val updateStatusMsgState = mutableStateOf("")
+    private var pendingFlagsCallback: ((List<FastFlagEntry>, Boolean) -> Unit)? = null
+    private var pendingImportReplaceMode = false
+    private var pendingExportJson: String = "{}"
 
     private val permListener = Shizuku.OnRequestPermissionResultListener { _, _ -> refreshShizuku() }
     private val binderListener = Shizuku.OnBinderReceivedListener { refreshShizuku() }
@@ -63,6 +66,37 @@ class MainActivity : ComponentActivity() {
             startOverlayServiceNow()
         } else {
             snackbarMessage.value = "Overlay permission required for Floating HUD."
+        }
+    }
+
+    private val importFileLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        runCatching {
+            contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+        }.onSuccess { text ->
+            runCatching { FastFlagEngine.parseFlexibleFlagsInput(text) }
+                .onSuccess { parsed ->
+                    if (parsed.isEmpty()) {
+                        snackbarMessage.value = "No valid flags found in selected file"
+                    } else {
+                        pendingFlagsCallback?.invoke(parsed, pendingImportReplaceMode)
+                        snackbarMessage.value = "Imported ${parsed.size} flags from file"
+                    }
+                }
+                .onFailure { snackbarMessage.value = "Invalid flag file: ${it.message}" }
+        }.onFailure {
+            snackbarMessage.value = "Could not read file: ${it.message}"
+        }
+    }
+
+    private val exportFileLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        runCatching {
+            contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(pendingExportJson) }
+        }.onSuccess {
+            snackbarMessage.value = "Saved ClientAppSettings.json"
+        }.onFailure {
+            snackbarMessage.value = "Export failed: ${it.message}"
         }
     }
 
@@ -256,6 +290,35 @@ class MainActivity : ComponentActivity() {
                                     flags = next
                                     repo.saveFlags(next)
                                     SynapsVpnService.updateLivePayload(next, blockTelemetry)
+                                },
+                                onImportFileRequest = { replaceMode ->
+                                    pendingImportReplaceMode = replaceMode
+                                    pendingFlagsCallback = { imported, replace ->
+                                        val next = if (replace) {
+                                            imported
+                                        } else {
+                                            val map = LinkedHashMap<String, FastFlagEntry>()
+                                            flags.forEach { map[it.name] = it }
+                                            imported.forEach { map[it.name] = it }
+                                            map.values.toList()
+                                        }
+                                        flags = next
+                                        repo.saveFlags(next)
+                                        SynapsVpnService.updateLivePayload(next, blockTelemetry)
+                                    }
+                                    importFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                },
+                                onExportFileRequest = { jsonText ->
+                                    pendingExportJson = jsonText
+                                    exportFileLauncher.launch("ClientAppSettings.json")
+                                },
+                                onShareJsonRequest = { jsonText ->
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_SUBJECT, "SYNAPS ClientAppSettings.json")
+                                        putExtra(Intent.EXTRA_TEXT, jsonText)
+                                    }
+                                    startActivity(Intent.createChooser(shareIntent, "Share FastFlags JSON"))
                                 },
                                 onMessage = { snackbarMessage.value = it }
                             )
