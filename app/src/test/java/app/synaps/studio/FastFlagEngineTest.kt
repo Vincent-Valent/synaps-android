@@ -1,5 +1,6 @@
 package app.synaps.studio
 
+import app.synaps.studio.data.FFlagLibraryCatalog
 import app.synaps.studio.data.FastFlagEngine
 import app.synaps.studio.data.FastFlagEntry
 import app.synaps.studio.data.PresetsCatalog
@@ -22,6 +23,26 @@ class FastFlagEngineTest {
         assertEquals(9999L, obj.getLong("DFIntTaskSchedulerTargetFps"))
         assertEquals("Vulkan", obj.getString("FStringGraphicsMode"))
         assertFalse(obj.has("DFFlagDisabledRow"))
+    }
+
+    @Test
+    fun prefixBuilderAndFlexibleImportWork() {
+        assertEquals("DFFlagDebugSkyGray", FastFlagEngine.applyPrefix("FFlagDebugSkyGray", "DFFlag"))
+        assertEquals("DFIntTaskSchedulerTargetFps", FastFlagEngine.applyPrefix("TaskSchedulerTargetFps", "DFInt"))
+        assertEquals("false", FastFlagEngine.flipBooleanValue("true"))
+
+        val parsedText = FastFlagEngine.parseFlexibleFlagsInput(
+            """
+            # comment line
+            FFlagDebugSkyGray = true
+            DFIntTaskSchedulerTargetFps: 240
+            """.trimIndent()
+        )
+        assertEquals(2, parsedText.size)
+        assertEquals("240", parsedText.first { it.name == "DFIntTaskSchedulerTargetFps" }.value)
+
+        assertNotNull(FFlagLibraryCatalog.findByName("DFIntTaskSchedulerTargetFps"))
+        assertTrue(FFlagLibraryCatalog.items.size >= 30)
     }
 
     @Test
