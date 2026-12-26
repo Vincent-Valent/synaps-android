@@ -47,6 +47,32 @@ object FastFlagEngine {
     fun detectPrefix(name: String): String? =
         PREFIXES.firstOrNull { name.startsWith(it) && name.length > it.length }
 
+    fun stripPrefix(name: String): String {
+        val trimmed = name.trim()
+        val detected = detectPrefix(trimmed) ?: return trimmed
+        return trimmed.removePrefix(detected)
+    }
+
+    fun applyPrefix(rawName: String, selectedPrefix: String): String {
+        val clean = rawName.trim()
+        if (clean.isEmpty()) return ""
+        if (selectedPrefix == "Auto" || selectedPrefix.isBlank()) return clean
+        val body = stripPrefix(clean)
+        return selectedPrefix + body
+    }
+
+    fun isBooleanEntry(name: String, value: String): Boolean {
+        val prefix = detectPrefix(name)
+        if (prefix != null && prefix in BOOL_PREFIXES) return true
+        val low = value.trim().lowercase()
+        return low == "true" || low == "false"
+    }
+
+    fun flipBooleanValue(value: String): String {
+        val low = value.trim().lowercase()
+        return if (low == "true" || low == "1" || low == "yes" || low == "on") "false" else "true"
+    }
+
     fun normalizeTypedValue(name: String, rawValue: String): Any {
         val trimmed = rawValue.trim()
         val prefix = detectPrefix(name)
@@ -66,6 +92,13 @@ object FastFlagEngine {
             else -> trimmed.toLongOrNull() ?: trimmed
         }
     }
+
+    fun normalizeEntryList(entries: List<FastFlagEntry>): List<FastFlagEntry> =
+        entries.map { entry ->
+            val name = entry.name.trim()
+            val typed = normalizeTypedValue(name, entry.value).toString()
+            entry.copy(name = name, value = typed)
+        }
 
     fun toClientAppSettingsJson(entries: List<FastFlagEntry>, pretty: Boolean = true): String {
         val obj = JSONObject()
@@ -95,6 +128,40 @@ object FastFlagEngine {
             out.add(FastFlagEntry(name = k, value = v, enabled = true))
         }
         return out
+    }
+
+    /**
+     * Parses either JSON object text (ClientAppSettings.json) OR key=value / key: value / CSV lines.
+     */
+    fun parseFlexibleFlagsInput(rawText: String): List<FastFlagEntry> {
+        val trimmed = rawText.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        if (trimmed.startsWith("{")) {
+            return parseClientAppSettingsJson(trimmed)
+        }
+        val out = LinkedHashMap<String, FastFlagEntry>()
+        for (rawLine in trimmed.lines()) {
+            val line = rawLine.trim().trimEnd(',')
+            if (line.isEmpty() || line.startsWith("#") || line.startsWith("//")) continue
+            val eqIdx = line.indexOf('=')
+            val colonIdx = line.indexOf(':')
+            val sepIdx = when {
+                eqIdx > 0 && colonIdx > 0 -> minOf(eqIdx, colonIdx)
+                eqIdx > 0 -> eqIdx
+                colonIdx > 0 -> colonIdx
+                else -> -1
+            }
+            if (sepIdx <= 0) continue
+            val key = line.substring(0, sepIdx).trim().trim('"', '\'')
+            val valRaw = line.substring(sepIdx + 1).trim().trim('"', '\'')
+            if (key.isEmpty()) continue
+            out[key] = FastFlagEntry(name = key, value = valRaw, enabled = true)
+        }
+        if (out.isEmpty()) {
+            // Fallback try parsing as JSON in case of leading BOM/whitespace
+            return parseClientAppSettingsJson(trimmed)
+        }
+        return out.values.toList()
     }
 
     fun debloatAndDeduplicate(entries: List<FastFlagEntry>): Pair<List<FastFlagEntry>, Int> {
